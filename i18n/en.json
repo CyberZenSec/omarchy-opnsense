@@ -11,6 +11,7 @@
   "gateway.unknown": "unknown",
   "gateway.none": "n/a",
   "loss": "%1 loss",
+  "publicIp": "Public IP",
   "uptime": "Uptime",
   "cpu": "CPU",
   "memory": "Memory",

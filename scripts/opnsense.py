@@ -226,9 +226,24 @@ def parse_interfaces(obj):
         rows = [v for v in obj.values() if isinstance(v, dict)]
     up = 0
     total = 0
+    wan_ip = ""
     for r in rows:
         if not isinstance(r, dict):
             continue
+        ident = str(r.get("identifier") or "").strip().lower()
+        descr = str(r.get("description") or "").strip().upper()
+        is_wan = ident == "wan" or (not ident and descr == "WAN")
+        if is_wan and not wan_ip:
+            addrs = r.get("ipv4")
+            if isinstance(addrs, list):
+                for entry in addrs:
+                    if isinstance(entry, dict):
+                        ip = entry.get("ipaddr")
+                        if isinstance(ip, str) and ip.strip():
+                            wan_ip = re.sub(
+                                r"[^0-9a-fA-F:.]", "", ip.strip().split("/")[0]
+                            )[:45]
+                            break
         name = r.get("name") or r.get("identifier") or r.get("if")
         if name is None and "up" not in r and "status" not in r:
             continue
@@ -238,7 +253,7 @@ def parse_interfaces(obj):
             up += 1
         elif isinstance(r.get("status"), str) and r["status"].strip().lower() == "up":
             up += 1
-    return up, total
+    return up, total, wan_ip
 
 
 def parse_gateways(obj):
@@ -409,6 +424,7 @@ def cmd_status(_args):
         "ok": True,
         "url": url,
         "host": urllib.parse.urlsplit(url).hostname or "",
+        "wan_ip": "",
         "uptime": "",
         "cpu_pct": -1,
         "mem_pct": -1,
@@ -452,9 +468,10 @@ def cmd_status(_args):
 
     obj = fetch("interfaces", "/api/interfaces/overview/interfacesInfo")
     if obj is not None:
-        up, total = parse_interfaces(obj)
+        up, total, wan_ip = parse_interfaces(obj)
         result["ifaces_up"] = up
         result["ifaces_total"] = total
+        result["wan_ip"] = wan_ip
 
     obj = fetch("gateways", "/api/routes/gateway/status")
     if obj is not None:
@@ -474,6 +491,7 @@ def cmd_status(_args):
 
     got_any = (
         result["uptime"] != ""
+        or result["wan_ip"] != ""
         or result["cpu_pct"] >= 0
         or result["mem_pct"] >= 0
         or result["ifaces_total"] > 0

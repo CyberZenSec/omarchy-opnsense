@@ -11,9 +11,9 @@ real OPNsense web interface, which the popup opens with one click.
 
 - Bar icon: green shield when reachable and gateways are up, warning shield when
   a gateway is down, slashed shield when unreachable, outline when unconfigured.
-- Popup (left click): uptime, CPU, memory, interface count, device (ARP) count,
-  rule count, gateway status/delay/loss, and the last few live firewall log
-  entries.
+- Popup (left click): WAN public IP, uptime, CPU, memory, interface count,
+  device (ARP) count, rule count, gateway status/delay/loss, and the last few
+  live firewall log entries.
 - Right click: refresh.
 
 The widget runs no timers while idle. It queries once at startup, refreshes when

@@ -14,6 +14,7 @@ BarWidget {
   property bool loading: false
   property bool popupOpen: false
   property string host: ""
+  property string wanIp: ""
   property string openUrl: ""
   property string uptime: ""
   property real cpuPct: -1
@@ -101,6 +102,7 @@ BarWidget {
     root.reachable = true
     root.errorText = ""
     root.host = clean(obj.host || "", 48)
+    root.wanIp = clean(obj.wan_ip || "", 45)
     root.openUrl = String(obj.url || "")
     root.uptime = clean(obj.uptime || "", 48)
     root.cpuPct = clampNumber(obj.cpu_pct, -1, 100, -1)
@@ -357,6 +359,7 @@ BarWidget {
 
         Repeater {
           model: [
+            { label: strings.t("publicIp"), value: root.wanIp, show: root.wanIp !== "" },
             { label: strings.t("uptime"), value: root.uptime !== "" ? root.uptime : "—", show: root.uptime !== "" },
             { label: strings.t("cpu"), value: root.fmtPct(root.cpuPct), show: root.cpuPct >= 0 },
             { label: strings.t("memory"), value: root.fmtPct(root.memPct), show: root.memPct >= 0 },
