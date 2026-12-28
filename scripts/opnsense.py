@@ -253,6 +253,13 @@ def parse_gateways(obj):
         status = r.get("status")
         if not isinstance(status, str) or not status.strip():
             status = "up" if r.get("up") is True else "unknown"
+        translated = r.get("status_translated")
+        if (
+            status.strip().lower() in ("none", "unknown")
+            and isinstance(translated, str)
+            and translated.strip()
+        ):
+            status = translated
         delay = r.get("delay")
         loss = r.get("loss")
         out.append(
