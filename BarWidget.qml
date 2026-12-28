@@ -115,11 +115,15 @@ BarWidget {
       for (var i = 0; i < obj.gateways.length && i < 12; i++) {
         var g = obj.gateways[i]
         if (!g || typeof g !== "object") continue
+        var d = clean(g.delay, 16)
+        var l = clean(g.loss, 16)
+        if (d === "~" || d === "-") d = ""
+        if (l === "~" || l === "-") l = ""
         list.push({
           name: clean(g.name, 40),
           status: clean(g.status, 12).toLowerCase(),
-          delay: clean(g.delay, 16),
-          loss: clean(g.loss, 16)
+          delay: d,
+          loss: l
         })
       }
     }
@@ -174,6 +178,7 @@ BarWidget {
   function statusLabel(status) {
     if (status === "up" || status === "online") return strings.t("gateway.up")
     if (status === "down" || status === "offline") return strings.t("gateway.down")
+    if (status === "none" || status === "") return strings.t("gateway.none")
     return strings.t("gateway.unknown")
   }
 

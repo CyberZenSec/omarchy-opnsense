@@ -19,6 +19,7 @@ import hmac
 import http.client
 import json
 import os
+import re
 import socket
 import ssl
 import sys
@@ -196,6 +197,29 @@ def parse_resources(obj):
     return out
 
 
+def parse_activity(obj):
+    out = {"uptime": None, "cpu_pct": None}
+    if not isinstance(obj, dict) or not isinstance(obj.get("headers"), list):
+        return out
+    for line in obj["headers"][:6]:
+        if not isinstance(line, str):
+            continue
+        if out["uptime"] is None:
+            m = re.search(r"\bup\s+([0-9]+(?::[0-9]+)?(?:\+[0-9:]+)?)", line)
+            if m:
+                out["uptime"] = m.group(1)[:32]
+        if out["cpu_pct"] is None:
+            m = re.search(
+                r"CPU:\s*([0-9.]+)%\s*user,\s*([0-9.]+)%\s*nice,\s*([0-9.]+)%\s*system,\s*([0-9.]+)%\s*interrupt,\s*([0-9.]+)%\s*idle",
+                line,
+            )
+            if m:
+                idle = num(m.group(5))
+                if idle is not None:
+                    out["cpu_pct"] = pct(100.0 - idle)
+    return out
+
+
 def parse_interfaces(obj):
     rows = as_list(obj, ("rows", "items", "interfaces"))
     if not rows and isinstance(obj, dict):
@@ -275,9 +299,12 @@ def sanitize_text(raw, limit):
 
 
 def parse_log(obj):
-    rows = as_list(obj, ("rows", "items", "log"))
+    if isinstance(obj, list):
+        rows = obj
+    else:
+        rows = as_list(obj, ("rows", "items", "log"))
     lines = []
-    for r in rows[-8:]:
+    for r in rows[:8]:
         if not isinstance(r, dict):
             continue
         lines.append(
@@ -402,6 +429,20 @@ def cmd_status(_args):
         if r["mem_pct"] is not None:
             result["mem_pct"] = r["mem_pct"]
 
+    obj = fetch("activity", "/api/diagnostics/activity/getActivity")
+    if obj is not None:
+        r = parse_activity(obj)
+        if r["uptime"]:
+            result["uptime"] = r["uptime"]
+        if r["cpu_pct"] is not None:
+            result["cpu_pct"] = r["cpu_pct"]
+
+    obj = fetch("system", "/api/diagnostics/system/system_information")
+    if obj is not None and isinstance(obj, dict):
+        name = obj.get("name")
+        if isinstance(name, str) and name.strip():
+            result["host"] = sanitize_text(name, 48)
+
     obj = fetch("interfaces", "/api/interfaces/overview/interfacesInfo")
     if obj is not None:
         up, total = parse_interfaces(obj)
@@ -424,10 +465,19 @@ def cmd_status(_args):
         if n is not None:
             result["rules"] = n
 
-    if len(errors) == 5 and not result["gateways"]:
+    got_any = (
+        result["uptime"] != ""
+        or result["cpu_pct"] >= 0
+        or result["mem_pct"] >= 0
+        or result["ifaces_total"] > 0
+        or result["devices"] >= 0
+        or result["rules"] >= 0
+        or len(result["gateways"]) > 0
+    )
+    if not got_any and errors:
         result["ok"] = False
         result["error"] = errors[0]
-    result["errors"] = errors[:5]
+    result["errors"] = errors[:8]
     print(json.dumps(result))
 
 
@@ -437,7 +487,7 @@ def cmd_log(_args):
         print(json.dumps({"ok": False, "error": "not_configured"}))
         return
     try:
-        obj = api_get(cfg, "/api/diagnostics/firewall/log")
+        obj = api_get(cfg, "/api/diagnostics/firewall/log?limit=20")
         print(json.dumps({"ok": True, "lines": parse_log(obj)}))
     except Exception as exc:
         print(

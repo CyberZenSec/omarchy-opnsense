@@ -9,6 +9,7 @@
   "gateway.up": "up",
   "gateway.down": "down",
   "gateway.unknown": "unknown",
+  "gateway.none": "n/a",
   "loss": "%1 loss",
   "uptime": "Uptime",
   "cpu": "CPU",

@@ -27,7 +27,7 @@ the popup opens, and can optionally refresh periodically by setting
 
    | Data | Privilege |
    | --- | --- |
-   | Resources (CPU/memory/uptime) | `Diagnostics: System: Activity` |
+   | Resources (CPU/memory/uptime) | `Diagnostics: System: Activity`, `Lobby: Dashboard` |
    | Interfaces | `Status: Interfaces` |
    | Gateways | `System: Gateways` |
    | Devices | `Diagnostics: ARP Table` |
