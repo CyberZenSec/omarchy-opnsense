@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "cyberzensec.opnsense",
+  "name": "OPNsense",
+  "version": "1.0.0",
+  "author": "CyberZenSec",
+  "description": "Read-only OPNsense firewall status in the bar: gateways, interfaces, CPU/memory, device and rule counts, and a recent firewall log peek",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "OPNsense",
+    "description": "Shows OPNsense firewall health in the bar with a popup for gateways, resources, and recent log entries",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
