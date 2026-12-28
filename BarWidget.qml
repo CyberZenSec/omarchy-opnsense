@@ -61,6 +61,10 @@ BarWidget {
     return strings.t("tooltip.up")
   }
 
+  function close() {
+    popupOpen = false
+  }
+
   function clean(raw, maxLen) {
     var s = String(raw === null || raw === undefined ? "" : raw)
     s = s.replace(/[\u0000-\u001f<>]+/g, " ").replace(/\s+/g, " ").trim()
