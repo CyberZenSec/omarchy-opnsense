@@ -116,6 +116,15 @@ class ParserTests(unittest.TestCase):
         st = opnsense.parse_wan_stats(obj, "203.0.113.7")
         self.assertEqual(st, {"rx": 1000, "tx": 2000})
 
+    def test_parse_pf_states(self):
+        self.assertEqual(
+            opnsense.parse_pf_states({"current": "755", "limit": "798800"}),
+            {"current": 755, "limit": 798800},
+        )
+        self.assertEqual(
+            opnsense.parse_pf_states(None), {"current": None, "limit": None}
+        )
+
     def test_parse_log_handles_list_and_sanitizes_markup(self):
         obj = [
             {

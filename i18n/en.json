@@ -23,6 +23,8 @@
   "memory": "Memory",
   "devices": "Devices",
   "rules": "Rules",
+  "states": "Connections",
+  "statesValue": "%1 / %2",
   "interfaces": "Interfaces",
   "interfacesValue": "%1 / %2 up",
   "recentLog": "Recent firewall log",

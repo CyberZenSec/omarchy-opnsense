@@ -284,6 +284,19 @@ def parse_wan_stats(obj, wan_ip):
     return out
 
 
+def parse_pf_states(obj):
+    out = {"current": None, "limit": None}
+    if not isinstance(obj, dict):
+        return out
+    cur = num(obj.get("current"))
+    lim = num(obj.get("limit"))
+    if cur is not None and cur >= 0:
+        out["current"] = int(cur)
+    if lim is not None and lim >= 0:
+        out["limit"] = int(lim)
+    return out
+
+
 def parse_gateways(obj):
     rows = as_list(obj, ("items", "rows", "gateways"))
     out = []
@@ -463,6 +476,8 @@ def cmd_status(_args):
         "ifaces_total": 0,
         "devices": -1,
         "rules": -1,
+        "states": -1,
+        "states_limit": -1,
     }
 
     def fetch(name, path):
@@ -527,6 +542,14 @@ def cmd_status(_args):
         if n is not None:
             result["rules"] = n
 
+    obj = fetch("states", "/api/diagnostics/firewall/pf_states")
+    if obj is not None:
+        st = parse_pf_states(obj)
+        if st["current"] is not None:
+            result["states"] = st["current"]
+        if st["limit"] is not None:
+            result["states_limit"] = st["limit"]
+
     got_any = (
         result["uptime"] != ""
         or result["wan_ip"] != ""
@@ -535,6 +558,7 @@ def cmd_status(_args):
         or result["ifaces_total"] > 0
         or result["devices"] >= 0
         or result["rules"] >= 0
+        or result["states"] >= 0
         or len(result["gateways"]) > 0
     )
     if not got_any and errors:

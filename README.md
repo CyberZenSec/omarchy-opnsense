@@ -16,8 +16,8 @@ certificate and a read-only API user.
 - **Popup card (left click):**
   - **Public IP** of the WAN interface.
   - **WAN traffic** download/upload rate, computed between refreshes.
-  - **Uptime**, **CPU**, **memory**, **interfaces up/total**, **devices** (ARP)
-    and **rules** count.
+  - **Uptime**, **CPU**, **memory**, **interfaces up/total**, **devices** (ARP),
+    **rules** and active **connections** (pf states / limit) count.
   - **Gateways** with status, delay and loss, mapped from OPNsense's
     `status_translated` so healthy `none` gateways show as online.
   - **Recent firewall log** with blocked/passed counts and the latest entries
@@ -71,6 +71,7 @@ omarchy bar put cyberzensec.opnsense --section right
    | Gateways | `System: Gateways` |
    | Devices | `Diagnostics: ARP Table` |
    | Rules count | `Firewall: Rules [new]` |
+   | Active connections (pf states) | `Diagnostics: Firewall: Statistics` (or equivalent firewall stats privilege) |
    | Recent log | `Diagnostics: Logs: Firewall: Live View` |
 
    Add `System: Deny config write` to guarantee the key cannot change anything.
