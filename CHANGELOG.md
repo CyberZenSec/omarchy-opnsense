@@ -13,7 +13,9 @@
   as command-line arguments (`--key-file`, env, or prompt instead); config is
   written with `mkstemp`/`O_EXCL`/`fsync`/atomic replace and `0600`; API calls
   share a 10 s total refresh deadline with chunked response reads, and the QML
-  side kills stuck helpers with watchdogs.
+  side kills stuck helpers with watchdogs. Legacy `config.json.tmp` files from
+  earlier builds are removed and permissive `config.json` modes are tightened
+  to `0600`.
 - Map OPNsense `status_translated` so healthy `none` gateways show as online.
 - Add vertical bar handling and compact popup width on vertical bars.
 - Add MIT `LICENSE`, root `preview.png`, offline unit tests, and a full README

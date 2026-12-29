@@ -25,6 +25,7 @@ import os
 import re
 import socket
 import ssl
+import stat
 import sys
 import tempfile
 import time
@@ -61,8 +62,34 @@ def clean_url(raw):
     )
 
 
+def cleanup_legacy_temp(path):
+    """Remove the old predictable `<config>.tmp` left by <=1.1.0 setup runs."""
+    legacy = path + ".tmp"
+    if not os.path.lexists(legacy):
+        return
+    try:
+        if not os.path.islink(legacy):
+            os.chmod(legacy, 0o600)
+    except OSError:
+        pass
+    try:
+        os.unlink(legacy)
+    except OSError:
+        pass
+
+
+def tighten_config_mode(path):
+    try:
+        st = os.lstat(path)
+        if stat.S_ISREG(st.st_mode) and (st.st_mode & 0o077):
+            os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
 def load_config():
     path = config_path()
+    cleanup_legacy_temp(path)
     try:
         with open(path, "r", encoding="utf-8") as fh:
             cfg = json.load(fh)
@@ -70,6 +97,7 @@ def load_config():
         return None, path
     except Exception:
         return None, path
+    tighten_config_mode(path)
     if not isinstance(cfg, dict):
         return None, path
     return cfg, path
@@ -481,6 +509,7 @@ def load_credentials(key_file):
 def write_config_atomic(path, cfg):
     directory = os.path.dirname(os.path.abspath(path)) or "."
     os.makedirs(directory, mode=0o700, exist_ok=True)
+    cleanup_legacy_temp(path)
     fd, tmp = tempfile.mkstemp(prefix=".opnsense-config.", suffix=".tmp", dir=directory)
     try:
         os.fchmod(fd, 0o600)

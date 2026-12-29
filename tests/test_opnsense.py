@@ -67,6 +67,43 @@ class CredentialAndStorageTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), 0o600)
             self.assertEqual(sorted(os.listdir(d)), ["config.json", "victim.txt"])
 
+    def test_legacy_tmp_is_removed_on_write(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, "config.json")
+            legacy = target + ".tmp"
+            with open(legacy, "w", encoding="utf-8") as fh:
+                fh.write('{"key":"old","secret":"old"}')
+            os.chmod(legacy, 0o644)
+            opnsense.write_config_atomic(
+                target, {"url": "https://example", "key": "k", "secret": "s"}
+            )
+            self.assertFalse(os.path.exists(legacy))
+            self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), 0o600)
+
+    def test_load_config_tightens_permissive_file_and_removes_legacy_tmp(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, "config.json")
+            legacy = target + ".tmp"
+            with open(target, "w", encoding="utf-8") as fh:
+                fh.write('{"url":"https://example","key":"k","secret":"s"}')
+            os.chmod(target, 0o644)
+            with open(legacy, "w", encoding="utf-8") as fh:
+                fh.write("legacy secret")
+            os.chmod(legacy, 0o644)
+            old = os.environ.get("OPNSENSE_PLUGIN_CONFIG")
+            os.environ["OPNSENSE_PLUGIN_CONFIG"] = target
+            try:
+                cfg, path = opnsense.load_config()
+            finally:
+                if old is None:
+                    os.environ.pop("OPNSENSE_PLUGIN_CONFIG", None)
+                else:
+                    os.environ["OPNSENSE_PLUGIN_CONFIG"] = old
+            self.assertIsNotNone(cfg)
+            self.assertEqual(path, target)
+            self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), 0o600)
+            self.assertFalse(os.path.exists(legacy))
+
     def test_api_get_honours_expired_deadline(self):
         cfg = {
             "url": "https://192.0.2.1",

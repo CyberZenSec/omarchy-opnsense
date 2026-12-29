@@ -142,7 +142,9 @@ Remove the API key in OPNsense too if you stop using the plugin.
 - Credentials are never passed on the command line: `setup` reads them from
   `--key-file`, `OPNSENSE_KEY` / `OPNSENSE_SECRET`, or an interactive prompt. The
   config is written through `mkstemp` in the target directory (`O_EXCL`, mode
-  `0600`, `fsync`, atomic `os.replace`), never a predictable temp path.
+  `0600`, `fsync`, atomic `os.replace`), never a predictable temp path. The old
+  `config.json.tmp` path left by early builds is removed on load/setup, and an
+  existing `config.json` with group/other permissions is tightened to `0600`.
 - No shell interpolation: the helper is Python, invoked with a fixed argument
   array, and never passes firewall data to a shell. Notifications are built
   from strictly sanitized plain characters only.
