@@ -116,6 +116,34 @@ class CredentialAndStorageTests(unittest.TestCase):
             self.assertFalse(os.path.lexists(target + ".tmp"))
             self.assertFalse(os.path.exists(creds))
 
+    def test_legacy_symlink_outside_config_dir_is_not_touched(self):
+        with (
+            tempfile.TemporaryDirectory() as cfgdir,
+            tempfile.TemporaryDirectory() as other,
+        ):
+            target = os.path.join(cfgdir, "config.json")
+            outside = os.path.join(other, "important.json")
+            with open(outside, "w", encoding="utf-8") as fh:
+                fh.write('{"key":"k","secret":"s"}')
+            os.symlink(outside, target + ".tmp")
+            opnsense.cleanup_legacy_temp(target)
+            self.assertFalse(os.path.lexists(target + ".tmp"))
+            self.assertTrue(os.path.exists(outside))
+
+    def test_legacy_cleanup_skips_group_or_world_writable_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.chmod(d, 0o777)
+            try:
+                target = os.path.join(d, "config.json")
+                legacy = target + ".tmp"
+                with open(legacy, "w", encoding="utf-8") as fh:
+                    fh.write("secret")
+                os.chmod(legacy, 0o644)
+                opnsense.cleanup_legacy_temp(target)
+                self.assertTrue(os.path.exists(legacy))
+            finally:
+                os.chmod(d, 0o700)
+
     def test_legacy_symlink_to_other_file_leaves_target(self):
         with tempfile.TemporaryDirectory() as d:
             target = os.path.join(d, "config.json")

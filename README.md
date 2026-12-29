@@ -147,8 +147,10 @@ Remove the API key in OPNsense too if you stop using the plugin.
   config is written through `mkstemp` in the target directory (`O_EXCL`, mode
   `0600`, `fsync`, atomic `os.replace`), never a predictable temp path. The old
   `config.json.tmp` path left by early builds is removed on load/setup through a
-  pinned directory fd; if it is a symlink, a credential-shaped JSON target is
-  zeroed and removed (other targets are left alone). An existing regular
+  pinned directory fd, and only in a directory owned by the user with no
+  group/other write bits. A symlink is unlinked without following it; a target
+  is scrubbed only if it resolves inside that same config directory and parses
+  as config JSON, otherwise the target is left alone. An existing regular
   `config.json` with group/other permissions is tightened to `0600` via
   `fchmod` on an `O_NOFOLLOW` descriptor, and a symlinked `config.json` is
   refused.

@@ -62,10 +62,10 @@ def clean_url(raw):
     )
 
 
-def scrub_credential_file(target):
-    """Overwrite and remove a regular file that looks like our config JSON."""
+def scrub_credential_file(dir_fd, rel):
+    """Overwrite and remove a config-JSON-looking regular file inside dir_fd."""
     try:
-        fd = os.open(target, os.O_RDWR | os.O_NOFOLLOW)
+        fd = os.open(rel, os.O_RDWR | os.O_NOFOLLOW, dir_fd=dir_fd)
     except OSError:
         return
     try:
@@ -88,7 +88,7 @@ def scrub_credential_file(target):
     finally:
         os.close(fd)
     try:
-        os.unlink(target)
+        os.unlink(rel, dir_fd=dir_fd)
     except OSError:
         pass
 
@@ -96,10 +96,12 @@ def scrub_credential_file(target):
 def cleanup_legacy_temp(path):
     """Remove the old predictable `<config>.tmp` left by <=1.1.0 setup runs.
 
-    If it is a symlink, resolve its target: the old setup followed links, so a
-    credential-looking JSON file at the destination is scrubbed and removed
-    instead of only unlinking the link. Uses a pinned directory fd so a swapped
-    pathname cannot redirect the permission repair or unlink.
+    Only touches a directory owned by this user with no group/other write
+    permission. A symlink is unlinked without following it; if its target
+    resolves inside the same directory and holds config-shaped JSON, that file
+    is zeroed and removed, otherwise the target is left alone. A regular legacy
+    file is opened with O_NOFOLLOW, tightened via fchmod on the descriptor, and
+    unlinked only if the name still refers to the same inode.
     """
     directory = os.path.dirname(os.path.abspath(path)) or "."
     name = os.path.basename(path) + ".tmp"
@@ -109,30 +111,67 @@ def cleanup_legacy_temp(path):
         return
     try:
         try:
+            dst = os.fstat(dir_fd)
+        except OSError:
+            return
+        if dst.st_uid != os.geteuid() or (dst.st_mode & 0o022):
+            return
+        try:
             st = os.lstat(name, dir_fd=dir_fd)
         except OSError:
             return
         if stat.S_ISLNK(st.st_mode):
             try:
-                target = os.path.realpath(os.path.join(directory, name))
+                link = os.readlink(name, dir_fd=dir_fd)
             except OSError:
-                target = ""
+                link = ""
             try:
                 os.unlink(name, dir_fd=dir_fd)
             except OSError:
                 pass
-            if target and os.path.isfile(target) and not os.path.islink(target):
-                scrub_credential_file(target)
+            if link:
+                dir_real = os.path.realpath(directory)
+                candidate = os.path.realpath(os.path.join(dir_real, link))
+                try:
+                    inside = (
+                        os.path.commonpath([dir_real, candidate]) == dir_real
+                        and candidate != dir_real
+                    )
+                except ValueError:
+                    inside = False
+                if inside:
+                    rel = os.path.relpath(candidate, dir_real)
+                    if not rel.startswith(".."):
+                        scrub_credential_file(dir_fd, rel)
             return
         if stat.S_ISREG(st.st_mode):
+            fd = -1
             try:
-                os.chmod(name, 0o600, dir_fd=dir_fd)
+                fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
+                fst = os.fstat(fd)
+                if not stat.S_ISREG(fst.st_mode):
+                    return
+                if (fst.st_dev, fst.st_ino) != (st.st_dev, st.st_ino):
+                    return
+                if fst.st_mode & 0o077:
+                    try:
+                        os.fchmod(fd, 0o600)
+                    except OSError:
+                        pass
+                try:
+                    cur = os.lstat(name, dir_fd=dir_fd)
+                    if (cur.st_dev, cur.st_ino) == (fst.st_dev, fst.st_ino):
+                        os.unlink(name, dir_fd=dir_fd)
+                except OSError:
+                    pass
             except OSError:
-                pass
-        try:
-            os.unlink(name, dir_fd=dir_fd)
-        except OSError:
-            pass
+                return
+            finally:
+                if fd >= 0:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
     finally:
         os.close(dir_fd)
 
