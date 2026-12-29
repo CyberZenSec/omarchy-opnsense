@@ -4,6 +4,7 @@
 
 - Add WAN public IP and live WAN throughput (download/upload) to the popup.
 - Add active connection count (pf states / limit).
+- Show OPNsense firmware version and highlight an available update.
 - Add blocked/passed counts to the recent firewall log section.
 - Add optional notifications for gateway down and public IP change
   (`notifyChanges`).
@@ -14,8 +15,9 @@
   written with `mkstemp`/`O_EXCL`/`fsync`/atomic replace and `0600`; API calls
   share a 10 s total refresh deadline with chunked response reads, and the QML
   side kills stuck helpers with watchdogs. Legacy `config.json.tmp` files from
-  earlier builds are removed and permissive `config.json` modes are tightened
-  to `0600`.
+  earlier builds are removed (symlink targets holding credential JSON are
+  zeroed and removed), permissive `config.json` modes are tightened to `0600`
+  via fd-based `fchmod`, and symlinked config files are refused.
 - Map OPNsense `status_translated` so healthy `none` gateways show as online.
 - Add vertical bar handling and compact popup width on vertical bars.
 - Add MIT `LICENSE`, root `preview.png`, offline unit tests, and a full README

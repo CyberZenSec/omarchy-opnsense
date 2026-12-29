@@ -62,42 +62,119 @@ def clean_url(raw):
     )
 
 
-def cleanup_legacy_temp(path):
-    """Remove the old predictable `<config>.tmp` left by <=1.1.0 setup runs."""
-    legacy = path + ".tmp"
-    if not os.path.lexists(legacy):
+def scrub_credential_file(target):
+    """Overwrite and remove a regular file that looks like our config JSON."""
+    try:
+        fd = os.open(target, os.O_RDWR | os.O_NOFOLLOW)
+    except OSError:
         return
     try:
-        if not os.path.islink(legacy):
-            os.chmod(legacy, 0o600)
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return
+        data = os.read(fd, 4096)
+        try:
+            obj = json.loads(data.decode("utf-8", "replace"))
+        except Exception:
+            obj = None
+        if not (isinstance(obj, dict) and ("key" in obj or "secret" in obj)):
+            return
+        size = min(st.st_size, 1024 * 1024)
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.write(fd, b"\x00" * size)
+        os.fsync(fd)
     except OSError:
-        pass
+        return
+    finally:
+        os.close(fd)
     try:
-        os.unlink(legacy)
+        os.unlink(target)
     except OSError:
         pass
 
 
-def tighten_config_mode(path):
+def cleanup_legacy_temp(path):
+    """Remove the old predictable `<config>.tmp` left by <=1.1.0 setup runs.
+
+    If it is a symlink, resolve its target: the old setup followed links, so a
+    credential-looking JSON file at the destination is scrubbed and removed
+    instead of only unlinking the link. Uses a pinned directory fd so a swapped
+    pathname cannot redirect the permission repair or unlink.
+    """
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    name = os.path.basename(path) + ".tmp"
     try:
-        st = os.lstat(path)
-        if stat.S_ISREG(st.st_mode) and (st.st_mode & 0o077):
-            os.chmod(path, 0o600)
+        dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
     except OSError:
-        pass
+        return
+    try:
+        try:
+            st = os.lstat(name, dir_fd=dir_fd)
+        except OSError:
+            return
+        if stat.S_ISLNK(st.st_mode):
+            try:
+                target = os.path.realpath(os.path.join(directory, name))
+            except OSError:
+                target = ""
+            try:
+                os.unlink(name, dir_fd=dir_fd)
+            except OSError:
+                pass
+            if target and os.path.isfile(target) and not os.path.islink(target):
+                scrub_credential_file(target)
+            return
+        if stat.S_ISREG(st.st_mode):
+            try:
+                os.chmod(name, 0o600, dir_fd=dir_fd)
+            except OSError:
+                pass
+        try:
+            os.unlink(name, dir_fd=dir_fd)
+        except OSError:
+            pass
+    finally:
+        os.close(dir_fd)
 
 
 def load_config():
     path = config_path()
     cleanup_legacy_temp(path)
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    name = os.path.basename(path)
     try:
-        with open(path, "r", encoding="utf-8") as fh:
-            cfg = json.load(fh)
-    except FileNotFoundError:
+        dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
         return None, path
+    fd = -1
+    try:
+        try:
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dir_fd)
+        except OSError:
+            return None, path
+        try:
+            st = os.fstat(fd)
+        except OSError:
+            return None, path
+        if not stat.S_ISREG(st.st_mode):
+            return None, path
+        if st.st_mode & 0o077:
+            try:
+                os.fchmod(fd, 0o600)
+            except OSError:
+                pass
+        with os.fdopen(fd, "r", encoding="utf-8") as fh:
+            fd = -1
+            cfg = json.load(fh)
     except Exception:
         return None, path
-    tighten_config_mode(path)
+    finally:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        os.close(dir_fd)
     if not isinstance(cfg, dict):
         return None, path
     return cfg, path
@@ -349,6 +426,21 @@ def parse_pf_states(obj):
     return out
 
 
+def parse_firmware(obj):
+    out = {"version": "", "latest": ""}
+    if not isinstance(obj, dict):
+        return out
+    product = obj.get("product")
+    if isinstance(product, dict):
+        ver = product.get("product_version")
+        latest = product.get("product_latest")
+        if isinstance(ver, str) and ver.strip():
+            out["version"] = sanitize_text(ver, 24)
+        if isinstance(latest, str) and latest.strip():
+            out["latest"] = sanitize_text(latest, 24)
+    return out
+
+
 def parse_gateways(obj):
     rows = as_list(obj, ("items", "rows", "gateways"))
     out = []
@@ -591,6 +683,8 @@ def cmd_status(_args):
         "rules": -1,
         "states": -1,
         "states_limit": -1,
+        "firmware_version": "",
+        "firmware_latest": "",
     }
 
     deadline = time.monotonic() + TOTAL_BUDGET
@@ -671,6 +765,14 @@ def cmd_status(_args):
         if st["limit"] is not None:
             result["states_limit"] = st["limit"]
 
+    obj = fetch("firmware", "/api/core/firmware/status")
+    if obj is not None:
+        fw = parse_firmware(obj)
+        if fw["version"]:
+            result["firmware_version"] = fw["version"]
+        if fw["latest"]:
+            result["firmware_latest"] = fw["latest"]
+
     got_any = (
         result["uptime"] != ""
         or result["wan_ip"] != ""
@@ -680,6 +782,7 @@ def cmd_status(_args):
         or result["devices"] >= 0
         or result["rules"] >= 0
         or result["states"] >= 0
+        or result["firmware_version"] != ""
         or len(result["gateways"]) > 0
     )
     if not got_any and errors:

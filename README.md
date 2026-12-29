@@ -18,6 +18,8 @@ certificate and a read-only API user.
   - **WAN traffic** download/upload rate, computed between refreshes.
   - **Uptime**, **CPU**, **memory**, **interfaces up/total**, **devices** (ARP),
     **rules** and active **connections** (pf states / limit) count.
+  - **Firmware** version, with the available update highlighted when OPNsense
+    reports a newer release (`product_version` → `product_latest`).
   - **Gateways** with status, delay and loss, mapped from OPNsense's
     `status_translated` so healthy `none` gateways show as online.
   - **Recent firewall log** with blocked/passed counts and the latest entries
@@ -76,6 +78,7 @@ omarchy bar put cyberzensec.opnsense --section right
    | Devices | `Diagnostics: ARP Table` |
    | Rules count | `Firewall: Rules [new]` |
    | Active connections (pf states) | `Diagnostics: Firewall: Statistics` (or equivalent firewall stats privilege) |
+   | Firmware version / update | `System: Firmware` |
    | Recent log | `Diagnostics: Logs: Firewall: Live View` |
 
    Add `System: Deny config write` to guarantee the key cannot change anything.
@@ -143,8 +146,12 @@ Remove the API key in OPNsense too if you stop using the plugin.
   `--key-file`, `OPNSENSE_KEY` / `OPNSENSE_SECRET`, or an interactive prompt. The
   config is written through `mkstemp` in the target directory (`O_EXCL`, mode
   `0600`, `fsync`, atomic `os.replace`), never a predictable temp path. The old
-  `config.json.tmp` path left by early builds is removed on load/setup, and an
-  existing `config.json` with group/other permissions is tightened to `0600`.
+  `config.json.tmp` path left by early builds is removed on load/setup through a
+  pinned directory fd; if it is a symlink, a credential-shaped JSON target is
+  zeroed and removed (other targets are left alone). An existing regular
+  `config.json` with group/other permissions is tightened to `0600` via
+  `fchmod` on an `O_NOFOLLOW` descriptor, and a symlinked `config.json` is
+  refused.
 - No shell interpolation: the helper is Python, invoked with a fixed argument
   array, and never passes firewall data to a shell. Notifications are built
   from strictly sanitized plain characters only.

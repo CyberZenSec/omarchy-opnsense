@@ -25,6 +25,8 @@
   "rules": "Rules",
   "states": "Connections",
   "statesValue": "%1 / %2",
+  "firmware": "Firmware",
+  "firmwareUpdate": "%1 → %2",
   "interfaces": "Interfaces",
   "interfacesValue": "%1 / %2 up",
   "recentLog": "Recent firewall log",

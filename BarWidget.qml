@@ -28,6 +28,8 @@ BarWidget {
   property int rules: -1
   property int states: -1
   property int statesLimit: -1
+  property string firmwareVersion: ""
+  property string firmwareLatest: ""
   property var logLines: []
   property int logBlocked: 0
   property int logPassed: 0
@@ -161,6 +163,8 @@ BarWidget {
     root.rules = clampNumber(obj.rules, -1, 100000, -1)
     root.states = clampNumber(obj.states, -1, 10000000, -1)
     root.statesLimit = clampNumber(obj.states_limit, -1, 100000000, -1)
+    root.firmwareVersion = clean(obj.firmware_version || "", 24)
+    root.firmwareLatest = clean(obj.firmware_latest || "", 24)
 
     var rx = clampNumber(obj.wan_rx, -1, 1e15, -1)
     var tx = clampNumber(obj.wan_tx, -1, 1e15, -1)
@@ -488,7 +492,8 @@ BarWidget {
             { label: strings.t("interfaces"), value: strings.t("interfacesValue").arg(root.ifacesUp).arg(root.ifacesTotal), show: root.ifacesTotal > 0 },
             { label: strings.t("devices"), value: String(root.devices), show: root.devices >= 0 },
             { label: strings.t("rules"), value: String(root.rules), show: root.rules >= 0 },
-            { label: strings.t("states"), value: root.states >= 0 ? (root.statesLimit >= 0 ? strings.t("statesValue").arg(Commons.I18n.formatNumber(root.states, 0)).arg(Commons.I18n.formatNumber(root.statesLimit, 0)) : Commons.I18n.formatNumber(root.states, 0)) : "—", show: root.states >= 0 }
+            { label: strings.t("states"), value: root.states >= 0 ? (root.statesLimit >= 0 ? strings.t("statesValue").arg(Commons.I18n.formatNumber(root.states, 0)).arg(Commons.I18n.formatNumber(root.statesLimit, 0)) : Commons.I18n.formatNumber(root.states, 0)) : "—", show: root.states >= 0 },
+            { label: strings.t("firmware"), value: root.firmwareLatest !== "" && root.firmwareLatest !== root.firmwareVersion ? strings.t("firmwareUpdate").arg(root.firmwareVersion).arg(root.firmwareLatest) : root.firmwareVersion, show: root.firmwareVersion !== "", warn: root.firmwareLatest !== "" && root.firmwareLatest !== root.firmwareVersion }
           ]
           delegate: Item {
             required property var modelData
@@ -513,7 +518,7 @@ BarWidget {
               anchors.right: parent.right
               anchors.verticalCenter: parent.verticalCenter
               text: modelData.value
-              color: Commons.Color.popups.text
+              color: modelData.warn ? Commons.Color.warning : Commons.Color.popups.text
               font.family: Style.font.family
               font.pixelSize: Style.font.bodySmall
               font.bold: true

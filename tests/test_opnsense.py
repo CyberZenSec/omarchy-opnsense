@@ -104,6 +104,48 @@ class CredentialAndStorageTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), 0o600)
             self.assertFalse(os.path.exists(legacy))
 
+    def test_legacy_symlink_to_credentials_is_scrubbed(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, "config.json")
+            creds = os.path.join(d, "leaked.json")
+            with open(creds, "w", encoding="utf-8") as fh:
+                fh.write('{"url":"https://example","key":"k","secret":"s"}')
+            os.chmod(creds, 0o644)
+            os.symlink(creds, target + ".tmp")
+            opnsense.cleanup_legacy_temp(target)
+            self.assertFalse(os.path.lexists(target + ".tmp"))
+            self.assertFalse(os.path.exists(creds))
+
+    def test_legacy_symlink_to_other_file_leaves_target(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, "config.json")
+            notes = os.path.join(d, "notes.txt")
+            with open(notes, "w", encoding="utf-8") as fh:
+                fh.write("keep me")
+            os.symlink(notes, target + ".tmp")
+            opnsense.cleanup_legacy_temp(target)
+            self.assertFalse(os.path.lexists(target + ".tmp"))
+            with open(notes, "r", encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "keep me")
+
+    def test_load_config_rejects_symlinked_config(self):
+        with tempfile.TemporaryDirectory() as d:
+            real = os.path.join(d, "real.json")
+            with open(real, "w", encoding="utf-8") as fh:
+                fh.write('{"url":"https://example","key":"k","secret":"s"}')
+            target = os.path.join(d, "config.json")
+            os.symlink(real, target)
+            old = os.environ.get("OPNSENSE_PLUGIN_CONFIG")
+            os.environ["OPNSENSE_PLUGIN_CONFIG"] = target
+            try:
+                cfg, _ = opnsense.load_config()
+            finally:
+                if old is None:
+                    os.environ.pop("OPNSENSE_PLUGIN_CONFIG", None)
+                else:
+                    os.environ["OPNSENSE_PLUGIN_CONFIG"] = old
+            self.assertIsNone(cfg)
+
     def test_api_get_honours_expired_deadline(self):
         cfg = {
             "url": "https://192.0.2.1",
@@ -205,6 +247,14 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(
             opnsense.parse_pf_states(None), {"current": None, "limit": None}
         )
+
+    def test_parse_firmware_version_and_latest(self):
+        obj = {"product": {"product_version": "26.7.9_1", "product_latest": "26.7.10"}}
+        self.assertEqual(
+            opnsense.parse_firmware(obj),
+            {"version": "26.7.9_1", "latest": "26.7.10"},
+        )
+        self.assertEqual(opnsense.parse_firmware(None), {"version": "", "latest": ""})
 
     def test_parse_log_handles_list_and_sanitizes_markup(self):
         obj = [
