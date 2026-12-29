@@ -31,6 +31,7 @@
   "logCounts": "%1 blocked · %2 passed",
   "noLog": "No recent entries",
   "refresh": "Refresh",
+  "copyIp": "Copy IP",
   "open": "Open OPNsense",
   "setupHint": "Not configured. Run scripts/opnsense.py setup in the plugin folder to connect.",
   "offline": "Unreachable",

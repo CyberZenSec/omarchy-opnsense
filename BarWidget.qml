@@ -253,6 +253,12 @@ BarWidget {
     if (root.openUrl.indexOf("https://") === 0) Qt.openUrlExternally(root.openUrl)
   }
 
+  function copyIp() {
+    var ip = String(root.wanIp || "").replace(/[^0-9a-fA-F:.]/g, "")
+    if (ip === "" || !root.bar) return
+    root.bar.run("printf %s '" + ip + "' | wl-copy")
+  }
+
   function fmtPct(val) {
     if (val < 0) return "—"
     return strings.t("percent").arg(Commons.I18n.formatNumber(val, 0))
@@ -274,11 +280,26 @@ BarWidget {
 
   Component.onCompleted: refresh()
 
+  // Optional periodic refresh while the widget sits idle (off by default).
   Timer {
     interval: root.refreshMinutes * 60000
     repeat: true
     running: root.refreshMinutes > 0 && root.visible
     onTriggered: root.refresh()
+  }
+
+  // While the popup is open, keep WAN traffic and log counts live. Stops
+  // completely when the popup closes, so the idle bar spawns nothing.
+  property int popupTick: 0
+  Timer {
+    interval: 3000
+    repeat: true
+    running: root.popupOpen
+    onTriggered: {
+      root.popupTick = root.popupTick + 1
+      root.refresh()
+      if (root.popupTick % 2 === 0) root.refreshLog()
+    }
   }
 
   Translations {
@@ -633,6 +654,15 @@ BarWidget {
             root.refresh()
             root.refreshLog()
           }
+        }
+
+        Button {
+          text: strings.t("copyIp")
+          bordered: true
+          focusable: true
+          fontSize: Style.font.bodySmall
+          visible: root.wanIp !== ""
+          onClicked: root.copyIp()
         }
 
         Button {

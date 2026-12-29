@@ -7,6 +7,8 @@
 - Add blocked/passed counts to the recent firewall log section.
 - Add optional notifications for gateway down and public IP change
   (`notifyChanges`).
+- Refresh status every 3 s (and the log every 6 s) while the popup is open;
+  add a **Copy IP** button.
 - Map OPNsense `status_translated` so healthy `none` gateways show as online.
 - Add vertical bar handling and compact popup width on vertical bars.
 - Add MIT `LICENSE`, root `preview.png`, offline unit tests, and a full README
