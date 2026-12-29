@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1 — 2026-12-29
+
+- Fix the bar showing "unreachable" after a transient startup failure until the
+  popup is clicked: a failed or timed-out refresh now retries automatically with
+  15 → 30 → 60 s backoff while the bar is visible and the popup is closed, and
+  stops on the first successful response.
+
 ## 1.1.0 — 2026-12-28
 
 - Add WAN public IP and live WAN throughput (download/upload) to the popup.

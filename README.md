@@ -29,9 +29,11 @@ certificate and a read-only API user.
 - **Live while open:** the popup refreshes status every 3 seconds and the log
   every 6 seconds while it is open, so WAN throughput and block/pass counts stay
   current.
-- **Quiet while closed:** no timers while the popup is closed; queries once at
-  startup and again when the popup opens. Optional periodic refresh
-  (`refreshMinutes`).
+- **Quiet while closed:** no periodic timers while the popup is closed; queries
+  once at startup and again when the popup opens. If a refresh fails or times
+  out (firewall booting, VPN not up yet), it retries automatically with
+  15 → 30 → 60 s backoff until the first good response. Optional periodic
+  refresh (`refreshMinutes`).
 - **Optional change alerts:** notification when a gateway drops or the public
   IP changes (`notifyChanges`), only while the plugin is refreshing.
 - **Read-only by design:** the helper only sends GET requests to fixed API

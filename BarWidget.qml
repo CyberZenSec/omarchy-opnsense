@@ -43,6 +43,11 @@ BarWidget {
   property bool lastGwDown: false
   property bool sawStatus: false
 
+  // Auto-retry with backoff when a refresh fails (firewall booting, VPN not
+  // up yet, transient timeout). Cleared on the first successful response.
+  property bool retryPending: false
+  property int retryDelay: 15
+
   // Optional periodic refresh, off by default (minutes, 0 = disabled).
   readonly property int refreshMinutes: {
     var v = Number(root.setting("refreshMinutes", 0))
@@ -139,6 +144,7 @@ BarWidget {
       root.configured = false
       root.reachable = false
       root.errorText = ""
+      root.retryPending = false
       return
     }
     root.configured = true
@@ -146,11 +152,14 @@ BarWidget {
     if (obj.ok !== true) {
       root.reachable = false
       root.errorText = clean(obj.error || "unreachable", 80)
+      root.retryPending = true
       return
     }
 
     root.reachable = true
     root.errorText = ""
+    root.retryPending = false
+    root.retryDelay = 15
     root.host = clean(obj.host || "", 48)
     root.wanIp = clean(obj.wan_ip || "", 45)
     root.openUrl = String(obj.url || "")
@@ -306,6 +315,19 @@ BarWidget {
     }
   }
 
+  // If a refresh fails (for example the firewall is still booting or the VPN
+  // is not up yet), retry with 15 -> 30 -> 60 s backoff while the bar is
+  // visible and the popup is closed. Stops on the first good response.
+  Timer {
+    interval: root.retryDelay * 1000
+    repeat: true
+    running: root.retryPending && root.visible && !root.popupOpen
+    onTriggered: {
+      if (root.retryDelay < 60) root.retryDelay = Math.min(60, root.retryDelay * 2)
+      root.refresh()
+    }
+  }
+
   Translations {
     id: strings
     directory: Qt.resolvedUrl("i18n")
@@ -343,6 +365,7 @@ BarWidget {
       if (statusProc.running) statusProc.running = false
       root.loading = false
       root.errorText = strings.t("timeout")
+      root.retryPending = true
     }
   }
 

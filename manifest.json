@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "cyberzensec.opnsense",
   "name": "OPNsense",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": "CyberZenSec",
   "license": "MIT",
   "description": "OPNsense firewall status in the Omarchy bar: gateways, WAN public IP and live traffic, CPU/memory, device and rule counts, and a recent firewall log summary, read over the API with a pinned certificate",
