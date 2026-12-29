@@ -1,0 +1,23 @@
+# Changelog
+
+## 1.1.0 — 2026-12-28
+
+- Add WAN public IP and live WAN throughput (download/upload) to the popup.
+- Add active connection count (pf states / limit).
+- Add blocked/passed counts to the recent firewall log section.
+- Add optional notifications for gateway down and public IP change
+  (`notifyChanges`).
+- Map OPNsense `status_translated` so healthy `none` gateways show as online.
+- Add vertical bar handling and compact popup width on vertical bars.
+- Add MIT `LICENSE`, root `preview.png`, offline unit tests, and a full README
+  with setup, privileges, settings, security notes and troubleshooting.
+- Remove the stray `close()` binding issue so the popup can reopen after an
+  outside click.
+
+## 1.0.0 — 2026-12-27
+
+- Initial bar widget with gateway health, uptime, CPU, memory, interface,
+  device and rule counts, gateways, recent firewall log, refresh and open
+  buttons.
+- Read-only pinned-certificate API helper (`fingerprint`, `setup`, `status`,
+  `log`) with 0600 key storage.
