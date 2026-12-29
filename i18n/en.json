@@ -36,6 +36,7 @@
   "setupHint": "Not configured. Run scripts/opnsense.py setup in the plugin folder to connect.",
   "offline": "Unreachable",
   "errorWith": "Error: %1",
+  "timeout": "Timed out",
   "percent": "%1%",
   "notify.gatewayDownTitle": "OPNsense gateway down",
   "notify.gatewayDownBody": "A gateway on %1 is reporting down.",

@@ -3,17 +3,20 @@
 
 Commands:
   fingerprint --url URL
-  setup --url URL --key KEY --secret SECRET --fingerprint HEX [--ca-file PATH]
+  setup --url URL --fingerprint HEX [--ca-file PATH] [--key-file PATH]
   status
   log
 
 The API key is sent with HTTP Basic auth. GET requests only. No redirects.
 TLS requires either a pinned SHA-256 certificate fingerprint (default) or a
-CA file; plain HTTP is refused.
+CA file; plain HTTP is refused. Credentials are never accepted as command-line
+arguments: setup reads them from --key-file (an OPNsense key= / secret= file,
+or "-" for stdin), from OPNSENSE_KEY / OPNSENSE_SECRET, or interactively.
 """
 
 import argparse
 import base64
+import getpass
 import hashlib
 import hmac
 import http.client
@@ -23,10 +26,14 @@ import re
 import socket
 import ssl
 import sys
+import tempfile
+import time
 import urllib.parse
 
 MAX_RESPONSE = 256 * 1024
-TIMEOUT = 8
+TIMEOUT = 5
+TOTAL_BUDGET = 10
+LOG_BUDGET = 8
 PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_CONFIG = os.path.join(PLUGIN_DIR, "config.json")
 
@@ -95,7 +102,7 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
         self.sock = ssock
 
 
-def api_get(cfg, path):
+def api_get(cfg, path, timeout=TIMEOUT, deadline=None):
     url = clean_url(cfg.get("url"))
     parts = urllib.parse.urlsplit(url)
     host = parts.hostname
@@ -113,8 +120,14 @@ def api_get(cfg, path):
     if not key or not secret:
         raise ValueError("missing api key or secret")
 
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.05:
+            raise TimeoutError("refresh deadline exceeded")
+        timeout = max(0.05, min(float(timeout), remaining))
+
     conn = PinnedHTTPSConnection(
-        host, port, TIMEOUT, pin=pin or None, ca_file=ca_file or None
+        host, port, timeout, pin=pin or None, ca_file=ca_file or None
     )
     try:
         token = base64.b64encode((key + ":" + secret).encode("utf-8")).decode("ascii")
@@ -124,15 +137,26 @@ def api_get(cfg, path):
             headers={
                 "Authorization": "Basic " + token,
                 "Accept": "application/json",
-                "User-Agent": "omarchy-opnsense-plugin/1.0",
+                "User-Agent": "omarchy-opnsense-plugin/1.1",
             },
         )
         resp = conn.getresponse()
-        body = resp.read(MAX_RESPONSE + 1)
-        if len(body) > MAX_RESPONSE:
-            raise ValueError("response too large")
         if resp.status != 200:
+            resp.read(1024)
             raise RuntimeError("http %d" % resp.status)
+        chunks = []
+        total = 0
+        while True:
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("refresh deadline exceeded")
+            chunk = resp.read(16384)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_RESPONSE:
+                raise ValueError("response too large")
+            chunks.append(chunk)
+        body = b"".join(chunks)
         try:
             return json.loads(body.decode("utf-8", "replace"))
         except Exception:
@@ -407,13 +431,79 @@ def cmd_fingerprint(args):
         sys.exit(1)
 
 
+def parse_key_file(text):
+    key = ""
+    secret = ""
+    others = []
+    for line in str(text or "").splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        low = s.lower()
+        if low.startswith("key=") and not key:
+            key = s.split("=", 1)[1].strip()
+        elif low.startswith("secret=") and not secret:
+            secret = s.split("=", 1)[1].strip()
+        else:
+            others.append(s)
+    if not key and not secret and len(others) == 2:
+        key, secret = others
+    if not key or not secret:
+        raise ValueError("key file must contain key= and secret= lines")
+    return key, secret
+
+
+def load_credentials(key_file):
+    key = ""
+    secret = ""
+    if key_file:
+        if key_file == "-":
+            text = sys.stdin.read(4096)
+        else:
+            with open(key_file, "r", encoding="utf-8") as fh:
+                text = fh.read(4096)
+        key, secret = parse_key_file(text)
+    else:
+        key = (os.environ.get("OPNSENSE_KEY") or "").strip()
+        secret = (os.environ.get("OPNSENSE_SECRET") or "").strip()
+    if (not key or not secret) and sys.stdin.isatty():
+        if not key:
+            key = getpass.getpass("OPNsense API key: ").strip()
+        if not secret:
+            secret = getpass.getpass("OPNsense API secret: ").strip()
+    if not key or not secret:
+        raise ValueError(
+            "key and secret required: use --key-file, OPNSENSE_KEY/OPNSENSE_SECRET, or a terminal prompt"
+        )
+    return key, secret
+
+
+def write_config_atomic(path, cfg):
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".opnsense-config.", suffix=".tmp", dir=directory)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(cfg, fh, indent=2)
+            fh.write("\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+        tmp = None
+    finally:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
 def cmd_setup(args):
     try:
         url = clean_url(args.url)
-        key = (args.key or os.environ.get("OPNSENSE_KEY") or "").strip()
-        secret = (args.secret or os.environ.get("OPNSENSE_SECRET") or "").strip()
-        if not key or not secret:
-            raise ValueError("key and secret are required")
+        key, secret = load_credentials(args.key_file)
         pin = (args.fingerprint or "").replace(":", "").strip().lower()
         ca_file = (args.ca_file or "").strip()
         if not pin and not ca_file:
@@ -428,16 +518,10 @@ def cmd_setup(args):
         if ca_file:
             cfg["ca_file"] = ca_file
         path = config_path()
-        tmp = path + ".tmp"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(cfg, fh, indent=2)
-            fh.write("\n")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
+        write_config_atomic(path, cfg)
         print(json.dumps({"ok": True, "config": path}))
     except Exception as exc:
-        print(json.dumps({"ok": False, "error": sanitize_text(str(exc), 120)}))
+        print(json.dumps({"ok": False, "error": sanitize_text(str(exc), 160)}))
         sys.exit(1)
 
 
@@ -480,22 +564,31 @@ def cmd_status(_args):
         "states_limit": -1,
     }
 
+    deadline = time.monotonic() + TOTAL_BUDGET
+
     def fetch(name, path):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.25:
+            errors.append(name + ": deadline")
+            return None
         try:
-            return api_get(cfg, path)
+            return api_get(
+                cfg, path, timeout=min(TIMEOUT, remaining), deadline=deadline
+            )
         except Exception as exc:
             errors.append(name + ": " + sanitize_text(str(exc), 60))
             return None
 
-    obj = fetch("resources", "/api/diagnostics/system/system_resources")
+    obj = fetch("interfaces", "/api/interfaces/overview/interfacesInfo")
     if obj is not None:
-        r = parse_resources(obj)
-        if r["uptime"]:
-            result["uptime"] = r["uptime"]
-        if r["cpu_pct"] is not None:
-            result["cpu_pct"] = r["cpu_pct"]
-        if r["mem_pct"] is not None:
-            result["mem_pct"] = r["mem_pct"]
+        up, total, wan_ip = parse_interfaces(obj)
+        result["ifaces_up"] = up
+        result["ifaces_total"] = total
+        result["wan_ip"] = wan_ip
+
+    obj = fetch("gateways", "/api/routes/gateway/status")
+    if obj is not None:
+        result["gateways"] = parse_gateways(obj)
 
     obj = fetch("activity", "/api/diagnostics/activity/getActivity")
     if obj is not None:
@@ -511,13 +604,6 @@ def cmd_status(_args):
         if isinstance(name, str) and name.strip():
             result["host"] = sanitize_text(name, 48)
 
-    obj = fetch("interfaces", "/api/interfaces/overview/interfacesInfo")
-    if obj is not None:
-        up, total, wan_ip = parse_interfaces(obj)
-        result["ifaces_up"] = up
-        result["ifaces_total"] = total
-        result["wan_ip"] = wan_ip
-
     obj = fetch("statistics", "/api/diagnostics/interface/getInterfaceStatistics")
     if obj is not None:
         st = parse_wan_stats(obj, result["wan_ip"])
@@ -526,9 +612,15 @@ def cmd_status(_args):
         if st["tx"] is not None:
             result["wan_tx"] = st["tx"]
 
-    obj = fetch("gateways", "/api/routes/gateway/status")
+    obj = fetch("resources", "/api/diagnostics/system/system_resources")
     if obj is not None:
-        result["gateways"] = parse_gateways(obj)
+        r = parse_resources(obj)
+        if r["uptime"]:
+            result["uptime"] = r["uptime"]
+        if r["cpu_pct"] is not None:
+            result["cpu_pct"] = r["cpu_pct"]
+        if r["mem_pct"] is not None:
+            result["mem_pct"] = r["mem_pct"]
 
     obj = fetch("arp", "/api/diagnostics/interface/getArp")
     if obj is not None:
@@ -574,7 +666,13 @@ def cmd_log(_args):
         print(json.dumps({"ok": False, "error": "not_configured"}))
         return
     try:
-        obj = api_get(cfg, "/api/diagnostics/firewall/log?limit=50")
+        deadline = time.monotonic() + LOG_BUDGET
+        obj = api_get(
+            cfg,
+            "/api/diagnostics/firewall/log?limit=50",
+            timeout=LOG_BUDGET,
+            deadline=deadline,
+        )
         rows = obj if isinstance(obj, list) else as_list(obj, ("rows", "items", "log"))
         blocked = 0
         passed = 0
@@ -612,10 +710,9 @@ def main():
 
     p_setup = sub.add_parser("setup")
     p_setup.add_argument("--url", required=True)
-    p_setup.add_argument("--key", default="")
-    p_setup.add_argument("--secret", default="")
     p_setup.add_argument("--fingerprint", default="")
     p_setup.add_argument("--ca-file", default="")
+    p_setup.add_argument("--key-file", default="")
     p_setup.set_defaults(func=cmd_setup)
 
     p_status = sub.add_parser("status")

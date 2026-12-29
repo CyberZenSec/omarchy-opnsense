@@ -9,6 +9,11 @@
   (`notifyChanges`).
 - Refresh status every 3 s (and the log every 6 s) while the popup is open;
   add a **Copy IP** button.
+- Security hardening from marketplace review: credentials are no longer accepted
+  as command-line arguments (`--key-file`, env, or prompt instead); config is
+  written with `mkstemp`/`O_EXCL`/`fsync`/atomic replace and `0600`; API calls
+  share a 10 s total refresh deadline with chunked response reads, and the QML
+  side kills stuck helpers with watchdogs.
 - Map OPNsense `status_translated` so healthy `none` gateways show as online.
 - Add vertical bar handling and compact popup width on vertical bars.
 - Add MIT `LICENSE`, root `preview.png`, offline unit tests, and a full README

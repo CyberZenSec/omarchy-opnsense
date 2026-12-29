@@ -330,6 +330,25 @@ BarWidget {
     }
   }
 
+  // Kill a stuck helper so a slow firewall cannot block later refreshes.
+  Timer {
+    interval: 15000
+    repeat: false
+    running: statusProc.running
+    onTriggered: {
+      if (statusProc.running) statusProc.running = false
+      root.loading = false
+      root.errorText = strings.t("timeout")
+    }
+  }
+
+  Timer {
+    interval: 10000
+    repeat: false
+    running: logProc.running
+    onTriggered: if (logProc.running) logProc.running = false
+  }
+
   visible: true
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight

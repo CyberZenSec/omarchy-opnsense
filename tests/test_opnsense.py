@@ -3,6 +3,9 @@
 
 import importlib.util
 import os
+import stat
+import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -32,6 +35,47 @@ class UrlValidationTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError, msg=bad):
                 opnsense.clean_url(bad)
+
+
+class CredentialAndStorageTests(unittest.TestCase):
+    def test_parse_key_file_key_secret_lines(self):
+        key, secret = opnsense.parse_key_file("key=abc/def\nsecret=xyz+123\n")
+        self.assertEqual((key, secret), ("abc/def", "xyz+123"))
+
+    def test_parse_key_file_two_plain_lines(self):
+        key, secret = opnsense.parse_key_file("abc\nxyz\n")
+        self.assertEqual((key, secret), ("abc", "xyz"))
+
+    def test_parse_key_file_rejects_incomplete(self):
+        with self.assertRaises(ValueError):
+            opnsense.parse_key_file("key=only\n")
+
+    def test_write_config_atomic_mode_and_replaces_symlink_safely(self):
+        with tempfile.TemporaryDirectory() as d:
+            victim = os.path.join(d, "victim.txt")
+            with open(victim, "w", encoding="utf-8") as fh:
+                fh.write("unchanged")
+            os.chmod(victim, 0o644)
+            target = os.path.join(d, "config.json")
+            os.symlink(victim, target)
+            opnsense.write_config_atomic(
+                target, {"url": "https://example", "key": "k", "secret": "s"}
+            )
+            with open(victim, "r", encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "unchanged")
+            self.assertFalse(os.path.islink(target))
+            self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), 0o600)
+            self.assertEqual(sorted(os.listdir(d)), ["config.json", "victim.txt"])
+
+    def test_api_get_honours_expired_deadline(self):
+        cfg = {
+            "url": "https://192.0.2.1",
+            "pinned_sha256": "0" * 64,
+            "key": "k",
+            "secret": "s",
+        }
+        with self.assertRaises(TimeoutError):
+            opnsense.api_get(cfg, "/api/test", timeout=1, deadline=time.monotonic() - 1)
 
 
 class ParserTests(unittest.TestCase):

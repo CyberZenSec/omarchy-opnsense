@@ -91,15 +91,17 @@ omarchy bar put cyberzensec.opnsense --section right
    FP=$(python3 scripts/opnsense.py fingerprint --url https://192.168.50.1 \
         | python3 -c 'import sys,json; print(json.load(sys.stdin)["fingerprint"])')
    # Compare FP with System → Trust → Certificates on the firewall first!
-   OPNSENSE_KEY=... OPNSENSE_SECRET=... \
-     python3 scripts/opnsense.py setup --url https://192.168.50.1 --fingerprint "$FP"
+   python3 scripts/opnsense.py setup --url https://192.168.50.1 --fingerprint "$FP" \
+     --key-file ~/Downloads/opnsense_api_key.txt
    ```
 
-   Pass `--key` / `--secret` instead of the environment if you prefer. The
-   helper refuses plain HTTP, refuses redirects, and verifies the pinned SHA-256
-   fingerprint on every connection. With a real CA instead of pinning, pass
-   `--ca-file /path/to/ca.pem`. Set `OPNSENSE_PLUGIN_CONFIG` to keep the config
-   somewhere else.
+   `--key-file` takes the `key=` / `secret=` file OPNsense downloads (or `-` for
+   stdin). Without it, `setup` reads `OPNSENSE_KEY` / `OPNSENSE_SECRET` or prompts
+   interactively. Secrets are never accepted as command-line arguments; delete the
+   key file afterwards. The helper refuses plain HTTP, refuses redirects, and
+   verifies the pinned SHA-256 fingerprint on every connection. With a real CA
+   instead of pinning, pass `--ca-file /path/to/ca.pem`. Set
+   `OPNSENSE_PLUGIN_CONFIG` to keep the config somewhere else.
 
 4. Put the widget on the bar if it is not there yet:
 
@@ -134,7 +136,13 @@ Remove the API key in OPNsense too if you stop using the plugin.
 
 ## Security notes
 
-- GET requests only; fixed endpoint paths; 8 s timeout; 256 KB response cap.
+- GET requests only; fixed endpoint paths; 256 KB response cap; a 10 s total
+  refresh deadline (5 s per request) with a 15 s QML watchdog that kills a stuck
+  helper so a slow firewall cannot block later refreshes.
+- Credentials are never passed on the command line: `setup` reads them from
+  `--key-file`, `OPNSENSE_KEY` / `OPNSENSE_SECRET`, or an interactive prompt. The
+  config is written through `mkstemp` in the target directory (`O_EXCL`, mode
+  `0600`, `fsync`, atomic `os.replace`), never a predictable temp path.
 - No shell interpolation: the helper is Python, invoked with a fixed argument
   array, and never passes firewall data to a shell. Notifications are built
   from strictly sanitized plain characters only.
