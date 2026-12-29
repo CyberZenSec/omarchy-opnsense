@@ -104,17 +104,19 @@ class CredentialAndStorageTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), 0o600)
             self.assertFalse(os.path.exists(legacy))
 
-    def test_legacy_symlink_to_credentials_is_scrubbed(self):
+    def test_legacy_symlink_target_is_never_modified(self):
         with tempfile.TemporaryDirectory() as d:
             target = os.path.join(d, "config.json")
-            creds = os.path.join(d, "leaked.json")
+            creds = os.path.join(d, "other.json")
+            body = '{"url":"https://example","key":"k","secret":"s"}'
             with open(creds, "w", encoding="utf-8") as fh:
-                fh.write('{"url":"https://example","key":"k","secret":"s"}')
+                fh.write(body)
             os.chmod(creds, 0o644)
             os.symlink(creds, target + ".tmp")
             opnsense.cleanup_legacy_temp(target)
             self.assertFalse(os.path.lexists(target + ".tmp"))
-            self.assertFalse(os.path.exists(creds))
+            with open(creds, "r", encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), body)
 
     def test_legacy_symlink_outside_config_dir_is_not_touched(self):
         with (

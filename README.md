@@ -148,10 +148,11 @@ Remove the API key in OPNsense too if you stop using the plugin.
   `0600`, `fsync`, atomic `os.replace`), never a predictable temp path. The old
   `config.json.tmp` path left by early builds is removed on load/setup through a
   pinned directory fd, and only in a directory owned by the user with no
-  group/other write bits. A symlink is unlinked without following it; a target
-  is scrubbed only if it resolves inside that same config directory and parses
-  as config JSON, otherwise the target is left alone. An existing regular
-  `config.json` with group/other permissions is tightened to `0600` via
+  group/other write bits. A legacy symlink is unlinked without following it —
+  its target is never opened, modified or removed, since the plugin cannot
+  prove the target belongs to it. If you used an early build with a symlinked
+  `config.json.tmp`, check that target yourself after upgrading. An existing
+  regular `config.json` with group/other permissions is tightened to `0600` via
   `fchmod` on an `O_NOFOLLOW` descriptor, and a symlinked `config.json` is
   refused.
 - No shell interpolation: the helper is Python, invoked with a fixed argument

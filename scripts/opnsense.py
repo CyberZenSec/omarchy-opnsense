@@ -62,46 +62,15 @@ def clean_url(raw):
     )
 
 
-def scrub_credential_file(dir_fd, rel):
-    """Overwrite and remove a config-JSON-looking regular file inside dir_fd."""
-    try:
-        fd = os.open(rel, os.O_RDWR | os.O_NOFOLLOW, dir_fd=dir_fd)
-    except OSError:
-        return
-    try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
-            return
-        data = os.read(fd, 4096)
-        try:
-            obj = json.loads(data.decode("utf-8", "replace"))
-        except Exception:
-            obj = None
-        if not (isinstance(obj, dict) and ("key" in obj or "secret" in obj)):
-            return
-        size = min(st.st_size, 1024 * 1024)
-        os.lseek(fd, 0, os.SEEK_SET)
-        os.write(fd, b"\x00" * size)
-        os.fsync(fd)
-    except OSError:
-        return
-    finally:
-        os.close(fd)
-    try:
-        os.unlink(rel, dir_fd=dir_fd)
-    except OSError:
-        pass
-
-
 def cleanup_legacy_temp(path):
     """Remove the old predictable `<config>.tmp` left by <=1.1.0 setup runs.
 
     Only touches a directory owned by this user with no group/other write
-    permission. A symlink is unlinked without following it; if its target
-    resolves inside the same directory and holds config-shaped JSON, that file
-    is zeroed and removed, otherwise the target is left alone. A regular legacy
-    file is opened with O_NOFOLLOW, tightened via fchmod on the descriptor, and
-    unlinked only if the name still refers to the same inode.
+    permission. A symlink is unlinked without following it: its target is never
+    opened, modified or removed, because there is no way to prove that target
+    belongs to this plugin or is not another application's file. A regular
+    legacy file is opened with O_NOFOLLOW, tightened via fchmod on the
+    descriptor, and unlinked only if the name still refers to the same inode.
     """
     directory = os.path.dirname(os.path.abspath(path)) or "."
     name = os.path.basename(path) + ".tmp"
@@ -122,27 +91,9 @@ def cleanup_legacy_temp(path):
             return
         if stat.S_ISLNK(st.st_mode):
             try:
-                link = os.readlink(name, dir_fd=dir_fd)
-            except OSError:
-                link = ""
-            try:
                 os.unlink(name, dir_fd=dir_fd)
             except OSError:
                 pass
-            if link:
-                dir_real = os.path.realpath(directory)
-                candidate = os.path.realpath(os.path.join(dir_real, link))
-                try:
-                    inside = (
-                        os.path.commonpath([dir_real, candidate]) == dir_real
-                        and candidate != dir_real
-                    )
-                except ValueError:
-                    inside = False
-                if inside:
-                    rel = os.path.relpath(candidate, dir_real)
-                    if not rel.startswith(".."):
-                        scrub_credential_file(dir_fd, rel)
             return
         if stat.S_ISREG(st.st_mode):
             fd = -1

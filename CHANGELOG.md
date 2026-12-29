@@ -15,10 +15,10 @@
   written with `mkstemp`/`O_EXCL`/`fsync`/atomic replace and `0600`; API calls
   share a 10 s total refresh deadline with chunked response reads, and the QML
   side kills stuck helpers with watchdogs. Legacy `config.json.tmp` files from
-  earlier builds are removed inside a user-owned, non-shared directory
-  (symlink targets are only scrubbed when they resolve inside that directory
-  and hold config-shaped JSON), permissive `config.json` modes are tightened to
-  `0600` via fd-based `fchmod`, and symlinked config files are refused.
+  earlier builds are removed inside a user-owned, non-shared directory (a
+  legacy symlink is unlinked without following or touching its target),
+  permissive `config.json` modes are tightened to `0600` via fd-based `fchmod`,
+  and symlinked config files are refused.
 - Map OPNsense `status_translated` so healthy `none` gateways show as online.
 - Add vertical bar handling and compact popup width on vertical bars.
 - Add MIT `LICENSE`, root `preview.png`, offline unit tests, and a full README
