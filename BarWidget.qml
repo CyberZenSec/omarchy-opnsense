@@ -15,6 +15,8 @@ BarWidget {
   property bool popupOpen: false
   property string host: ""
   property string wanIp: ""
+  property real wanRxBps: -1
+  property real wanTxBps: -1
   property string openUrl: ""
   property string uptime: ""
   property real cpuPct: -1
@@ -25,7 +27,17 @@ BarWidget {
   property int devices: -1
   property int rules: -1
   property var logLines: []
+  property int logBlocked: 0
+  property int logPassed: 0
   property string errorText: ""
+
+  // Previous sample for WAN throughput and change alerts.
+  property real lastRx: -1
+  property real lastTx: -1
+  property real lastSampleMs: 0
+  property string lastWanIp: ""
+  property bool lastGwDown: false
+  property bool sawStatus: false
 
   // Optional periodic refresh, off by default (minutes, 0 = disabled).
   readonly property int refreshMinutes: {
@@ -33,18 +45,27 @@ BarWidget {
     return isFinite(v) && v >= 0 && v <= 1440 ? Math.floor(v) : 0
   }
 
+  // Optional notifications when a gateway drops or the public IP changes.
+  readonly property bool notifyChanges: root.setting("notifyChanges", false) === true
+
+  // Icon-only label works on both horizontal and vertical bars; the popup
+  // narrows slightly on vertical bars (root.vertical / root.barSize / root.fixedEdge).
+  readonly property bool compactBar: root.vertical || root.barSize < Style.bar.sizeHorizontal
+
   readonly property string scriptPath: {
     var url = String(Qt.resolvedUrl("scripts/opnsense.py"))
     return url.indexOf("file://") === 0 ? url.slice(7) : url
   }
 
-  readonly property bool gatewayDown: {
-    for (var i = 0; i < gateways.length; i++) {
-      var s = String(gateways[i] && gateways[i].status || "").toLowerCase()
+  function anyGatewayDown(list) {
+    for (var i = 0; i < list.length; i++) {
+      var s = String(list[i] && list[i].status || "").toLowerCase()
       if (s !== "up" && s !== "online" && s !== "none" && s !== "") return true
     }
     return false
   }
+
+  readonly property bool gatewayDown: anyGatewayDown(gateways)
 
   readonly property string barLabel: {
     if (!configured) return "\u{F0499}"
@@ -63,6 +84,27 @@ BarWidget {
 
   function close() {
     popupOpen = false
+  }
+
+  // Only plain characters reach the shell command line for notifications.
+  function safeNotify(raw, maxLen) {
+    var s = String(raw || "").replace(/[^A-Za-z0-9 .:_\/+\-()]/g, " ").replace(/\s+/g, " ").trim()
+    return s.slice(0, maxLen)
+  }
+
+  function notify(title, body) {
+    var t = safeNotify(title, 60)
+    var b = safeNotify(body, 140)
+    if (t === "" || b === "" || !root.bar) return
+    root.bar.run("omarchy-notification-send '" + t + "' '" + b + "'")
+  }
+
+  function formatRate(bps) {
+    if (bps < 0) return "—"
+    if (bps >= 1000000000) return strings.t("rate.gb").arg(Commons.I18n.formatNumber(bps / 1000000000, 1))
+    if (bps >= 1000000) return strings.t("rate.mb").arg(Commons.I18n.formatNumber(bps / 1000000, 1))
+    if (bps >= 1000) return strings.t("rate.kb").arg(Commons.I18n.formatNumber(bps / 1000, 0))
+    return strings.t("rate.b").arg(Commons.I18n.formatNumber(Math.round(bps), 0))
   }
 
   function clean(raw, maxLen) {
@@ -116,6 +158,22 @@ BarWidget {
     root.devices = clampNumber(obj.devices, -1, 100000, -1)
     root.rules = clampNumber(obj.rules, -1, 100000, -1)
 
+    var rx = clampNumber(obj.wan_rx, -1, 1e15, -1)
+    var tx = clampNumber(obj.wan_tx, -1, 1e15, -1)
+    var nowMs = Date.now()
+    if (rx >= 0 && tx >= 0 && root.lastRx >= 0 && root.lastTx >= 0 && root.lastSampleMs > 0) {
+      var dt = (nowMs - root.lastSampleMs) / 1000
+      if (dt > 0.5) {
+        var drx = rx - root.lastRx
+        var dtx = tx - root.lastTx
+        if (drx >= 0) root.wanRxBps = drx / dt
+        if (dtx >= 0) root.wanTxBps = dtx / dt
+      }
+    }
+    if (rx >= 0) root.lastRx = rx
+    if (tx >= 0) root.lastTx = tx
+    if (rx >= 0 || tx >= 0) root.lastSampleMs = nowMs
+
     var list = []
     if (Array.isArray(obj.gateways)) {
       for (var i = 0; i < obj.gateways.length && i < 12; i++) {
@@ -134,6 +192,19 @@ BarWidget {
       }
     }
     root.gateways = list
+
+    var down = anyGatewayDown(list)
+    if (root.notifyChanges && root.sawStatus) {
+      if (down && !root.lastGwDown) {
+        notify(strings.t("notify.gatewayDownTitle"), strings.t("notify.gatewayDownBody").arg(root.host))
+      }
+      if (root.lastWanIp !== "" && root.wanIp !== "" && root.wanIp !== root.lastWanIp) {
+        notify(strings.t("notify.ipChangedTitle"), strings.t("notify.ipChangedBody").arg(root.wanIp))
+      }
+    }
+    root.lastGwDown = down
+    root.lastWanIp = root.wanIp
+    root.sawStatus = true
   }
 
   function applyLog(raw) {
@@ -159,6 +230,8 @@ BarWidget {
       })
     }
     root.logLines = out
+    root.logBlocked = clampNumber(obj.blocked, 0, 1000, 0)
+    root.logPassed = clampNumber(obj.passed, 0, 1000, 0)
   }
 
   function refresh() {
@@ -257,7 +330,7 @@ BarWidget {
     bar: root.bar
     owner: root
     open: root.popupOpen
-    contentWidth: popup.fittedContentWidth(Style.space(300))
+    contentWidth: popup.fittedContentWidth(Style.space(root.compactBar ? 280 : 300))
     contentHeight: popup.fittedContentHeight(column.implicitHeight)
 
     Column {
@@ -364,6 +437,7 @@ BarWidget {
         Repeater {
           model: [
             { label: strings.t("publicIp"), value: root.wanIp, show: root.wanIp !== "" },
+            { label: strings.t("wanTraffic"), value: strings.t("trafficValue").arg(root.formatRate(root.wanRxBps)).arg(root.formatRate(root.wanTxBps)), show: root.wanRxBps >= 0 || root.wanTxBps >= 0 },
             { label: strings.t("uptime"), value: root.uptime !== "" ? root.uptime : "—", show: root.uptime !== "" },
             { label: strings.t("cpu"), value: root.fmtPct(root.cpuPct), show: root.cpuPct >= 0 },
             { label: strings.t("memory"), value: root.fmtPct(root.memPct), show: root.memPct >= 0 },
@@ -479,13 +553,33 @@ BarWidget {
           color: Util.alpha(Commons.Color.popups.text, 0.12)
         }
 
-        Text {
-          textFormat: Text.PlainText
-          text: strings.t("recentLog")
-          color: Util.alpha(Commons.Color.popups.text, 0.65)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.bodySmall
-          font.bold: true
+        Item {
+          width: parent.width
+          height: Math.max(logTitle.implicitHeight, logCounts.implicitHeight)
+
+          Text {
+            id: logTitle
+            textFormat: Text.PlainText
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            text: strings.t("recentLog")
+            color: Util.alpha(Commons.Color.popups.text, 0.65)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
+            font.bold: true
+          }
+
+          Text {
+            id: logCounts
+            textFormat: Text.PlainText
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.logBlocked + root.logPassed > 0
+            text: strings.t("logCounts").arg(root.logBlocked).arg(root.logPassed)
+            color: Util.alpha(Commons.Color.popups.text, 0.55)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.bodySmall
+          }
         }
 
         Text {

@@ -2,14 +2,15 @@
   "schemaVersion": 1,
   "id": "cyberzensec.opnsense",
   "name": "OPNsense",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "CyberZenSec",
-  "description": "Read-only OPNsense firewall status in the bar: gateways, interfaces, CPU/memory, device and rule counts, and a recent firewall log peek",
+  "license": "MIT",
+  "description": "OPNsense firewall status in the Omarchy bar: gateways, WAN public IP and live traffic, CPU/memory, device and rule counts, and a recent firewall log summary, read over the API with a pinned certificate",
   "kinds": ["bar-widget"],
   "entryPoints": { "barWidget": "BarWidget.qml" },
   "barWidget": {
     "displayName": "OPNsense",
-    "description": "Shows OPNsense firewall health in the bar with a popup for gateways, resources, and recent log entries",
+    "description": "Shows OPNsense firewall health in the bar with a popup for gateways, WAN IP and traffic, resources, and recent log entries",
     "category": "System",
     "allowMultiple": false,
     "defaultSection": "right"

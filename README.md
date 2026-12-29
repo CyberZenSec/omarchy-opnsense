@@ -1,24 +1,61 @@
-# cyberzensec.opnsense
+# OPNsense for Omarchy
 
-Read-only OPNsense firewall status for the Omarchy bar.
+An [Omarchy](https://omarchy.org/) shell bar plugin that shows your OPNsense
+firewall at a glance: gateway health, WAN public IP and live throughput, CPU and
+memory, interface/device/rule counts, and a recent firewall log summary — read
+over the OPNsense API with a pinned certificate and a read-only API user.
 
-Inspired by [mSense](https://github.com/MiaAI-Lab/mSense-opnsense-mac-app) — the
-scoped API user, certificate fingerprint pinning, and plain-language overview —
-rebuilt as a QML shell plugin. It **only reads**; every change is made in the
-real OPNsense web interface, which the popup opens with one click.
+![OPNsense popup preview](preview.png)
 
-## What it shows
+## Features
 
-- Bar icon: green shield when reachable and gateways are up, warning shield when
-  a gateway is down, slashed shield when unreachable, outline when unconfigured.
-- Popup (left click): WAN public IP, uptime, CPU, memory, interface count,
-  device (ARP) count, rule count, gateway status/delay/loss, and the last few
-  live firewall log entries.
-- Right click: refresh.
+- **Bar shield at a glance:** green when reachable and gateways are up, warning
+  when a gateway is down, slashed when unreachable, outline when not configured.
+  Icon-only label works on horizontal and vertical bars.
+- **Popup card (left click):**
+  - **Public IP** of the WAN interface.
+  - **WAN traffic** download/upload rate, computed between refreshes.
+  - **Uptime**, **CPU**, **memory**, **interfaces up/total**, **devices** (ARP)
+    and **rules** count.
+  - **Gateways** with status, delay and loss, mapped from OPNsense's
+    `status_translated` so healthy `none` gateways show as online.
+  - **Recent firewall log** with blocked/passed counts and the latest entries
+    (sanitized and rendered as plain text).
+  - **Refresh** and **Open OPNsense** buttons; right click on the shield also
+    refreshes.
+- **Quiet by default:** no timers while idle; queries once at startup and again
+  when the popup opens. Optional periodic refresh (`refreshMinutes`).
+- **Optional change alerts:** notification when a gateway drops or the public
+  IP changes (`notifyChanges`), only while the plugin is refreshing.
+- **Read-only by design:** the helper only sends GET requests to fixed API
+  paths. Every change is made in the real OPNsense web GUI, opened in one click.
+- **Native Omarchy look & i18n:** follows theme colors, fonts, spacing, corner
+  radius, motion preferences, locale number formatting, vertical bars and RTL
+  mirroring through `qs.Commons`/`qs.Ui` components.
 
-The widget runs no timers while idle. It queries once at startup, refreshes when
-the popup opens, and can optionally refresh periodically by setting
-`refreshMinutes` (default `0`, disabled) in the widget settings.
+Inspired by [mSense](https://github.com/MiaAI-Lab/mSense-opnsense-mac-app): a
+scoped API user, certificate fingerprint pinning, and a plain-language overview,
+rebuilt as a QML shell plugin.
+
+## Requirements
+
+- Omarchy 4.5 / 4.6+ (Quickshell shell).
+- OPNsense 25.7 or newer (tested on 26.7). API privilege names below are from
+  26.x and may differ on other releases.
+- `python3` on `PATH` (ships with Omarchy).
+
+## Install
+
+```bash
+omarchy plugin add https://github.com/CyberZenSec/omarchy-opnsense.git --enable
+```
+
+Or place it in the right section explicitly:
+
+```bash
+omarchy plugin add https://github.com/CyberZenSec/omarchy-opnsense.git
+omarchy bar put cyberzensec.opnsense --section right
+```
 
 ## Setup
 
@@ -28,19 +65,20 @@ the popup opens, and can optionally refresh periodically by setting
    | Data | Privilege |
    | --- | --- |
    | Resources (CPU/memory/uptime) | `Diagnostics: System: Activity`, `Lobby: Dashboard` |
-   | Interfaces | `Status: Interfaces` |
+   | System name | `Lobby: Dashboard` |
+   | Interfaces, WAN IP and counters | `Status: Interfaces` |
    | Gateways | `System: Gateways` |
    | Devices | `Diagnostics: ARP Table` |
    | Rules count | `Firewall: Rules [new]` |
    | Recent log | `Diagnostics: Logs: Firewall: Live View` |
 
    Add `System: Deny config write` to guarantee the key cannot change anything.
-   Privilege names come from OPNsense 26.1 and may differ in other releases; an
-   endpoint you lack shows up as missing data, the rest keeps working.
+   An endpoint you lack shows up as missing data; the rest keeps working.
 
 2. Create an API key for that user and download the `key=` / `secret=` file.
 
-3. Pin the firewall certificate and store the key (config is written `0600`):
+3. Pin the firewall certificate and store the key (`config.json` is written
+   `0600` inside the plugin folder):
 
    ```sh
    cd ~/.config/omarchy/plugins/cyberzensec.opnsense
@@ -54,20 +92,88 @@ the popup opens, and can optionally refresh periodically by setting
    Pass `--key` / `--secret` instead of the environment if you prefer. The
    helper refuses plain HTTP, refuses redirects, and verifies the pinned SHA-256
    fingerprint on every connection. With a real CA instead of pinning, pass
-   `--ca-file /path/to/ca.pem`.
+   `--ca-file /path/to/ca.pem`. Set `OPNSENSE_PLUGIN_CONFIG` to keep the config
+   somewhere else.
 
-4. Put the widget on the bar:
+4. Put the widget on the bar if it is not there yet:
 
    ```sh
    omarchy bar put cyberzensec.opnsense --section right
    ```
 
+## Configuration
+
+All options can be customized per widget via `omarchy bar set`:
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `refreshMinutes` | `0` | Periodic refresh interval in minutes (`0` disables; max `1440`). Off by default to keep the widget quiet. |
+| `notifyChanges` | `false` | Send a notification when a gateway drops or the WAN public IP changes. Only evaluated on refreshes. |
+
+Examples:
+
+```bash
+omarchy bar set cyberzensec.opnsense refreshMinutes 15 --json
+omarchy bar set cyberzensec.opnsense notifyChanges true --json
+```
+
+## Update / Remove
+
+```bash
+omarchy plugin update cyberzensec.opnsense
+omarchy plugin remove cyberzensec.opnsense
+```
+
+Remove the API key in OPNsense too if you stop using the plugin.
+
 ## Security notes
 
 - GET requests only; fixed endpoint paths; 8 s timeout; 256 KB response cap.
 - No shell interpolation: the helper is Python, invoked with a fixed argument
-  array, and never passes firewall data to a shell.
+  array, and never passes firewall data to a shell. Notifications are built
+  from strictly sanitized plain characters only.
 - Everything from the firewall is treated as untrusted text: displayed with
   `Text.PlainText`, stripped of control characters and `<>`, and length-capped.
 - The key and secret live only in `config.json` (`0600`) inside the plugin
-  folder, or wherever `OPNSENSE_PLUGIN_CONFIG` points.
+  folder, or wherever `OPNSENSE_PLUGIN_CONFIG` points. The plugin has no
+  accounts, analytics or servers of its own.
+- No download-and-execute installers, no sudoers rules, no systemd units, no privilege escalation.
+
+## Troubleshooting
+
+| Problem | What to do |
+| --- | --- |
+| "Not configured" shield | Run the `setup` command above, then right-click the shield. |
+| "Unreachable" | The machine cannot reach the firewall URL. Check VPN/LAN and the address. |
+| "Access denied" / missing fields | Add the missing privilege from the table above. |
+| "certificate fingerprint mismatch" | The firewall certificate changed. Re-run `fingerprint`, verify it in OPNsense, and `setup` again. |
+| Gateway shows down | Check Status → Gateways in OPNsense and that `dpinger` is running. |
+| Popup shows stale data | Right-click the shield to refresh, or set `refreshMinutes`. |
+
+Test the saved connection from a terminal:
+
+```sh
+python3 ~/.config/omarchy/plugins/cyberzensec.opnsense/scripts/opnsense.py status
+```
+
+## Development
+
+```sh
+python3 -m unittest discover -s tests -v   # offline parser and URL tests
+omarchy plugin validate .
+omarchy agent look plugin .                 # render the bar widget preview
+```
+
+Files:
+
+| Path | Contents |
+| --- | --- |
+| `BarWidget.qml` | Bar icon, popup card, state and notification logic |
+| `scripts/opnsense.py` | Pinned-certificate read-only API helper (`fingerprint`, `setup`, `status`, `log`) |
+| `i18n/en.json` | English strings |
+| `tests/test_opnsense.py` | Offline unit tests for parsers and URL validation |
+| `preview.png` | Marketplace preview image |
+
+## License
+
+MIT © CyberZenSec. Not affiliated with or endorsed by OPNsense or Deciso B.V.

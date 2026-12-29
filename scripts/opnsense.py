@@ -256,6 +256,34 @@ def parse_interfaces(obj):
     return up, total, wan_ip
 
 
+def parse_wan_stats(obj, wan_ip):
+    out = {"rx": None, "tx": None}
+    if not isinstance(obj, dict):
+        return out
+    stats = obj.get("statistics")
+    if not isinstance(stats, dict):
+        stats = obj
+    chosen = None
+    for key, entry in stats.items():
+        if not isinstance(entry, dict):
+            continue
+        k = str(key)
+        addr = str(entry.get("address") or "")
+        if (wan_ip and addr == wan_ip) or (wan_ip and wan_ip in k) or "[WAN]" in k:
+            chosen = entry
+            if addr == wan_ip:
+                break
+    if chosen is None:
+        return out
+    rx = num(chosen.get("received-bytes"))
+    tx = num(chosen.get("sent-bytes"))
+    if rx is not None and rx >= 0:
+        out["rx"] = int(rx)
+    if tx is not None and tx >= 0:
+        out["tx"] = int(tx)
+    return out
+
+
 def parse_gateways(obj):
     rows = as_list(obj, ("items", "rows", "gateways"))
     out = []
@@ -425,6 +453,8 @@ def cmd_status(_args):
         "url": url,
         "host": urllib.parse.urlsplit(url).hostname or "",
         "wan_ip": "",
+        "wan_rx": -1,
+        "wan_tx": -1,
         "uptime": "",
         "cpu_pct": -1,
         "mem_pct": -1,
@@ -473,6 +503,14 @@ def cmd_status(_args):
         result["ifaces_total"] = total
         result["wan_ip"] = wan_ip
 
+    obj = fetch("statistics", "/api/diagnostics/interface/getInterfaceStatistics")
+    if obj is not None:
+        st = parse_wan_stats(obj, result["wan_ip"])
+        if st["rx"] is not None:
+            result["wan_rx"] = st["rx"]
+        if st["tx"] is not None:
+            result["wan_tx"] = st["tx"]
+
     obj = fetch("gateways", "/api/routes/gateway/status")
     if obj is not None:
         result["gateways"] = parse_gateways(obj)
@@ -512,8 +550,28 @@ def cmd_log(_args):
         print(json.dumps({"ok": False, "error": "not_configured"}))
         return
     try:
-        obj = api_get(cfg, "/api/diagnostics/firewall/log?limit=20")
-        print(json.dumps({"ok": True, "lines": parse_log(obj)}))
+        obj = api_get(cfg, "/api/diagnostics/firewall/log?limit=50")
+        rows = obj if isinstance(obj, list) else as_list(obj, ("rows", "items", "log"))
+        blocked = 0
+        passed = 0
+        for r in rows[:50]:
+            if not isinstance(r, dict):
+                continue
+            action = str(r.get("action") or "").strip().lower()
+            if action in ("block", "reject"):
+                blocked += 1
+            elif action == "pass":
+                passed += 1
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "lines": parse_log(obj),
+                    "blocked": blocked,
+                    "passed": passed,
+                }
+            )
+        )
     except Exception as exc:
         print(
             json.dumps({"ok": False, "error": sanitize_text(str(exc), 80), "lines": []})
