@@ -1,9 +1,10 @@
 # OPNsense for Omarchy
 
 An [Omarchy](https://omarchy.org/) shell bar plugin that shows your OPNsense
-firewall at a glance: gateway health, WAN public IP and live throughput, CPU and
-memory, interface/device/rule counts, and a recent firewall log summary — read
-over the OPNsense API with a pinned certificate and a read-only API user.
+firewall at a glance: health checks for gateways, WAN public IP and live network
+traffic throughput, CPU and memory, interface/device/rule counts, and a recent
+firewall connection log summary — read over the OPNsense API with a pinned
+certificate and a read-only API user.
 
 ![OPNsense popup preview](preview.png)
 
